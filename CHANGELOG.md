@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+- Requires Storybook 11. Storybook 10.6 is served by version 0.3.
+- CSF Next (CSF 4, `preview.meta()` and `meta.story()`): a test is listed under the stories it imports from a stories
+  file and uses as they are, as in `render(<Default.Component />)` and `await Default.run()`. `run()` and `play()` on
+  such a story are pausable steps. `composeStories` and `composeStory` work as before for CSF 3 stories.
+- A preview written with `definePreview` lists the addon in its `addons`:
+  `import addonTestingLibrary from 'storybook-addon-testing-library'` and `addons: [addonTestingLibrary()]`. Storybook
+  leaves out the preview of an addon in `main.ts` for such a preview, and without this the specs cannot run. Storybook
+  warns at startup when it is missing. Outside `storybook dev` the import adds nothing.
+- The spec index reaches the manager over Storybook's channel. Storybook 11 no longer lets addons create a
+  `UniversalStore`.
+- Manager styles are imported from `storybook/theming/emotion`, where Storybook 11 has them.
+
 ## 0.3.0
 
 - A failed test now puts a short error message, the source line, and expected and received values first. The full

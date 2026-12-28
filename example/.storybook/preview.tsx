@@ -1,6 +1,8 @@
-import type { Preview } from '@storybook/react-vite';
+import { definePreview } from '@storybook/react-vite';
+import addonTestingLibrary from 'storybook-addon-testing-library';
 
-const preview: Preview = {
+export default definePreview({
+  addons: [addonTestingLibrary()],
   decorators: [
     Story => (
       <div style={{ fontFamily: 'system-ui, sans-serif', padding: 16 }}>
@@ -8,6 +10,4 @@ const preview: Preview = {
       </div>
     ),
   ],
-};
-
-export default preview;
+});

@@ -5,6 +5,7 @@
 import * as original from '@testing-library/react';
 
 import { logStep, pausableStep, describeValue } from '../steps.ts';
+import { storyComponentName } from './storiesWrapper.ts';
 
 type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -15,7 +16,7 @@ const componentName = (ui: unknown) => {
   }
   if (typeof type === 'function') {
     const component = type as { storyName?: string; displayName?: string; name: string };
-    return component.storyName ?? component.displayName ?? (component.name || 'Component');
+    return storyComponentName(type) ?? component.storyName ?? component.displayName ?? (component.name || 'Component');
   }
   return '…';
 };

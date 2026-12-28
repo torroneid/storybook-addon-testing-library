@@ -1,13 +1,10 @@
-import { composeStories } from '@storybook/react-vite';
 import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { USERS } from './fakeUsers';
-import * as stories from './UserSearch.stories';
+import { Default, Slow, Failing, SearchedForAda } from './UserSearch.stories';
 import type { User } from './UserSearch';
-
-const { Default, Slow, Failing, SearchedForAda } = composeStories(stories);
 
 const [ADA, GRACE] = USERS as [User, User];
 
@@ -16,7 +13,7 @@ const searchbox = () => screen.getByRole('searchbox', { name: 'Search users' });
 describe('UserSearch', () => {
   it('shows a spinner while searching, then the results', async () => {
     // The slow story answers after 1.5 s, so the spinner is there long enough to see it
-    render(<Slow />);
+    render(<Slow.Component />);
 
     await userEvent.type(searchbox(), 'example');
 
@@ -28,7 +25,7 @@ describe('UserSearch', () => {
 
   it('waits for two letters, and for the typing to stop', async () => {
     const search = vi.fn(async (_query: string): Promise<User[]> => []);
-    render(<Default search={search} />);
+    render(<Default.Component search={search} />);
 
     await userEvent.type(searchbox(), 'a');
     await userEvent.type(searchbox(), 'da');
@@ -39,7 +36,7 @@ describe('UserSearch', () => {
   });
 
   it('shows an error when the server is down', async () => {
-    render(<Failing />);
+    render(<Failing.Component />);
 
     await userEvent.type(searchbox(), 'ada');
 
@@ -50,7 +47,7 @@ describe('UserSearch', () => {
   it('searches again when you try again', async () => {
     const search = vi.fn<(query: string) => Promise<User[]>>();
     search.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([ADA]);
-    render(<Default search={search} />);
+    render(<Default.Component search={search} />);
     await userEvent.type(searchbox(), 'ada');
     const alert = await screen.findByRole('alert');
 
@@ -65,7 +62,7 @@ describe('UserSearch', () => {
     // Every search waits until the test answers it
     const answers = new Map<string, (users: User[]) => void>();
     const search = vi.fn((query: string) => new Promise<User[]>(resolve => answers.set(query, resolve)));
-    render(<Default search={search} debounceMs={0} />);
+    render(<Default.Component search={search} debounceMs={0} />);
 
     await userEvent.type(searchbox(), 'gr');
     await waitFor(() => expect(search).toHaveBeenLastCalledWith('gr'));
@@ -89,6 +86,6 @@ describe('UserSearch', () => {
 
     expect(screen.getByText('Selected: Ada Lovelace')).toBeInTheDocument();
     expect(searchbox()).toHaveValue('');
-    expect(SearchedForAda.args.onSelect).toHaveBeenLastCalledWith(ADA);
+    expect(SearchedForAda.composed.args.onSelect).toHaveBeenLastCalledWith(ADA);
   });
 });

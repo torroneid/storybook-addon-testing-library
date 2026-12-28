@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { keyframes, styled } from 'storybook/theming';
+import { keyframes, styled } from 'storybook/theming/emotion';
 
 import type { CodeFrame, ErrorInfo, ErrorOrigin, StackFrame, TestStatus } from '../shared/types.ts';
 import { showSnapshot } from './store.ts';

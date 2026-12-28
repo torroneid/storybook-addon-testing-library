@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { API } from 'storybook/manager-api';
-import { styled } from 'storybook/theming';
+import { styled } from 'storybook/theming/emotion';
 
 import { IconButton, StatusIcon } from './components.tsx';
 import { cancel, runTests, summarize, useResults, useSpecFiles } from './store.ts';

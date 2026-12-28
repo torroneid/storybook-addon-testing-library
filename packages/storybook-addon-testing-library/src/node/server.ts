@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { experimental_UniversalStore } from 'storybook/internal/core-server';
+import type { Channel } from 'storybook/internal/channels';
 import { logger } from 'storybook/internal/node-logger';
 import type { Options } from 'storybook/internal/types';
 
-import { ADDON_ID, type SpecIndexState } from '../shared/types.ts';
+import { ADDON_ID, SPEC_INDEX, SPEC_INDEX_REQUEST, type SpecFile, type SpecIndexState } from '../shared/types.ts';
 import {
   analyzeAndLinkSpecFile,
   findPackageRoot,
@@ -24,15 +24,17 @@ type StoryIndexGenerator = {
 /**
  * Keeps an index of spec files and the stories their tests use, and shares it with the manager.
  */
-export const startSpecIndex = async (options: Options, specPatterns: string[]) => {
+export const startSpecIndex = async (channel: Channel, options: Options, specPatterns: string[]) => {
   const workingDir = process.cwd();
   const storyIndexGenerator = (await options.presets.apply('storyIndexGenerator')) as StoryIndexGenerator;
 
-  const store = experimental_UniversalStore.create<SpecIndexState>({
-    id: ADDON_ID,
-    leader: true,
-    initialState: { specFiles: [] },
-  });
+  let specFiles: SpecFile[] = [];
+  const setSpecFiles = (updated: SpecFile[]) => {
+    specFiles = updated;
+    channel.emit(SPEC_INDEX, { specFiles } satisfies SpecIndexState);
+  };
+  // A manager that loads later missed the index that was sent when it was built
+  channel.on(SPEC_INDEX_REQUEST, () => channel.emit(SPEC_INDEX, { specFiles } satisfies SpecIndexState));
 
   let storyLookup: StoryLookup = createStoryLookup({ entries: {} }, workingDir);
   const watchers = new Map<string, fs.FSWatcher>();
@@ -42,10 +44,8 @@ export const startSpecIndex = async (options: Options, specPatterns: string[]) =
     const created = fs.existsSync(absoluteFile)
       ? analyzeAndLinkSpecFile(absoluteFile, workingDir, storyLookup)
       : undefined;
-    store.setState(state => {
-      const others = state.specFiles.filter(specFile => specFile.file !== file);
-      return { specFiles: created ? [...others, created].sort((a, b) => a.file.localeCompare(b.file)) : others };
-    });
+    const others = specFiles.filter(specFile => specFile.file !== file);
+    setSpecFiles(created ? [...others, created].sort((a, b) => a.file.localeCompare(b.file)) : others);
   };
 
   const watchSpecFiles = (packageRoots: string[]) => {
@@ -85,10 +85,11 @@ export const startSpecIndex = async (options: Options, specPatterns: string[]) =
           .filter(root => root !== undefined),
       ),
     ];
-    const specFiles = findSpecFiles(packageRoots, specPatterns)
-      .map(file => analyzeAndLinkSpecFile(file, workingDir, storyLookup))
-      .filter(specFile => specFile !== undefined);
-    store.setState({ specFiles });
+    setSpecFiles(
+      findSpecFiles(packageRoots, specPatterns)
+        .map(file => analyzeAndLinkSpecFile(file, workingDir, storyLookup))
+        .filter(specFile => specFile !== undefined),
+    );
     watchSpecFiles(packageRoots);
   };
 

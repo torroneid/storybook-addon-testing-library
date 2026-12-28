@@ -1,22 +1,18 @@
-import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 
+import preview from '../../.storybook/preview';
 import { TodoList } from './TodoList';
 
-const meta: Meta<typeof TodoList> = {
+const meta = preview.meta({
   component: TodoList,
   args: {
     onChange: fn(),
   },
-};
+});
 
-export default meta;
+export const Empty = meta.story();
 
-type Story = StoryObj<typeof meta>;
-
-export const Empty: Story = {};
-
-export const WithTodos: Story = {
+export const WithTodos = meta.story({
   args: {
     initialTodos: [
       { id: 1, title: 'Write specs', done: false },
@@ -24,13 +20,13 @@ export const WithTodos: Story = {
       { id: 3, title: 'Ship it', done: false },
     ],
   },
-};
+});
 
-export const AllDone: Story = {
+export const AllDone = meta.story({
   args: {
     initialTodos: [
       { id: 1, title: 'Write specs', done: true },
       { id: 2, title: 'Review PR', done: true },
     ],
   },
-};
+});

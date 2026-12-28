@@ -1,14 +1,11 @@
-import { composeStories } from '@storybook/react-vite';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import * as stories from './Counter.stories';
-
-const { Default, NearMax } = composeStories(stories);
+import { Default, NearMax } from './Counter.stories';
 
 describe('Counter', () => {
   it('increments when clicked', async () => {
-    render(<Default />);
+    render(<Default.Component />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Add one' }));
 
@@ -19,7 +16,7 @@ describe('Counter', () => {
     [2, 'Value: 2'],
     [5, 'Value: 5'],
   ])('shows %s clicks as "%s"', async (clicks, expected) => {
-    render(<Default />);
+    render(<Default.Component />);
 
     for (let i = 0; i < clicks; i++) {
       await userEvent.click(screen.getByRole('button', { name: 'Add one' }));

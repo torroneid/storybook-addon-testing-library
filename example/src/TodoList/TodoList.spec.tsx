@@ -1,11 +1,8 @@
-import { composeStories } from '@storybook/react-vite';
 import { render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { vi } from 'vitest';
 
-import * as stories from './TodoList.stories';
-
-const { Empty, WithTodos, AllDone } = composeStories(stories);
+import { Empty, WithTodos, AllDone } from './TodoList.stories';
 
 const todoList = () => screen.getByRole('list', { name: 'Todos' });
 const checkbox = (title: string) => within(todoList()).getByRole('checkbox', { name: title });
@@ -17,7 +14,7 @@ describe('TodoList', () => {
     // The story is rendered in a hook, so every test below is listed under Empty
     beforeEach(() => {
       user = userEvent.setup();
-      render(<Empty />);
+      render(<Empty.Component />);
     });
 
     it('adds a todo when Enter is pressed', async () => {
@@ -53,7 +50,7 @@ describe('TodoList', () => {
 
   describe('with todos', () => {
     it('counts what is left as todos are checked', async () => {
-      render(<WithTodos />);
+      render(<WithTodos.Component />);
       expect(screen.getByRole('status')).toHaveTextContent('2 items left');
 
       await userEvent.click(checkbox('Write specs'));
@@ -69,7 +66,7 @@ describe('TodoList', () => {
       { filter: 'Done', visible: ['Review PR'] },
     ])('the $filter filter', ({ filter, visible }) => {
       it('shows only the matching todos', async () => {
-        render(<WithTodos />);
+        render(<WithTodos.Component />);
 
         await userEvent.click(screen.getByRole('button', { name: filter }));
 
@@ -80,7 +77,7 @@ describe('TodoList', () => {
       });
 
       it('is marked as pressed', async () => {
-        render(<WithTodos />);
+        render(<WithTodos.Component />);
         const filters = within(screen.getByRole('group', { name: 'Filter' }));
 
         await userEvent.click(filters.getByRole('button', { name: filter }));
@@ -92,7 +89,7 @@ describe('TodoList', () => {
 
     it('deletes a todo and reports the new list', async () => {
       const onChange = vi.fn();
-      render(<WithTodos onChange={onChange} />);
+      render(<WithTodos.Component onChange={onChange} />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Delete Review PR' }));
 
@@ -104,7 +101,7 @@ describe('TodoList', () => {
     });
 
     it('clears the completed todos', async () => {
-      render(<WithTodos />);
+      render(<WithTodos.Component />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Clear completed' }));
 
@@ -114,7 +111,7 @@ describe('TodoList', () => {
   });
 
   it('shows an empty state when a filter matches nothing', async () => {
-    render(<AllDone />);
+    render(<AllDone.Component />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Active' }));
 

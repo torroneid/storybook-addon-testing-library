@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useStorybookState } from 'storybook/manager-api';
-import { styled } from 'storybook/theming';
+import { styled } from 'storybook/theming/emotion';
 
 import type { SpecFile, StaticTest, StepInfo } from '../shared/types.ts';
 import {

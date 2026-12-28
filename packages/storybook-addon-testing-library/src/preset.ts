@@ -1,12 +1,16 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Channel } from 'storybook/internal/channels';
+import { loadPreviewOrConfigFile } from 'storybook/internal/common';
+import { logger } from 'storybook/internal/node-logger';
 import type { Options } from 'storybook/internal/types';
 import type { InlineConfig, Plugin } from 'vite';
 
-import { VIRTUAL_DEBUGGER_MODULE, VIRTUAL_SETUP_MODULE } from './shared/types.ts';
+import { ADDON_ID, VIRTUAL_DEBUGGER_MODULE, VIRTUAL_SETUP_MODULE } from './shared/types.ts';
 import { mockPlugin } from './node/mockPlugin.ts';
 import { DEFAULT_SPEC_PATTERNS, startSpecIndex } from './node/server.ts';
+import { storiesPlugin } from './node/storiesPlugin.ts';
 import { isSpecFile } from './node/specIndex.ts';
 
 export type AddonOptions = {
@@ -20,6 +24,29 @@ export type AddonOptions = {
 };
 
 // Storybook finds the manager (./manager) and the preview annotation (./preview) through exports in package.json.
+// A preview made by definePreview lists its addons itself, and gets the annotations from the package root instead.
+
+/** What the package root is in `storybook dev`: the preview annotations. Elsewhere it adds nothing (see index.ts). */
+const PREVIEW_ADDON = fileURLToPath(new URL('./preview/addon.js', import.meta.url));
+
+/**
+ * With a preview made by definePreview, Storybook leaves out the preview annotations of the addons in main, so
+ * without the addon in the preview nothing answers when the manager asks for a run.
+ */
+const warnWhenMissingFromPreview = (configDir: string) => {
+  const previewFile = loadPreviewOrConfigFile({ configDir });
+  const source = previewFile ? fs.readFileSync(previewFile, 'utf8') : '';
+  if (/\bdefinePreview\s*\(/.test(source) && !source.includes(ADDON_ID)) {
+    logger.warn(
+      [
+        `${ADDON_ID}: ${path.relative(process.cwd(), previewFile ?? '')} uses definePreview, but does not list this addon, so the specs cannot run.`,
+        `Add it:`,
+        `  import addonTestingLibrary from '${ADDON_ID}';`,
+        `  export default definePreview({ addons: [addonTestingLibrary()] });`,
+      ].join('\n'),
+    );
+  }
+};
 
 const VITEST_REPLACEMENT = fileURLToPath(new URL('./preview/vitest.js', import.meta.url));
 
@@ -90,6 +117,7 @@ export const viteFinal = (config: InlineConfig, options: Options & AddonOptions)
     plugins: [
       ...(config.plugins ?? []),
       wrapperPlugin(specPatterns),
+      storiesPlugin(specPatterns),
       setupPlugin(options.setupFiles ?? []),
       debuggerPlugin(),
       mockPlugin(specPatterns, options.setupFiles ?? []),
@@ -97,7 +125,14 @@ export const viteFinal = (config: InlineConfig, options: Options & AddonOptions)
     resolve: {
       ...config.resolve,
       // Spec files import describe/it/expect/vi from 'vitest'. In Storybook they come from our own runtime.
-      alias: [{ find: /^vitest$/, replacement: VITEST_REPLACEMENT }, ...alias],
+      alias: [
+        { find: /^vitest$/, replacement: VITEST_REPLACEMENT },
+        // Specs run only in the dev server, so a static build keeps the package root that adds nothing
+        ...(options.configType === 'DEVELOPMENT'
+          ? [{ find: new RegExp(`^${ADDON_ID}$`), replacement: PREVIEW_ADDON }]
+          : []),
+        ...alias,
+      ],
     },
     optimizeDeps: {
       ...config.optimizeDeps,
@@ -108,6 +143,9 @@ export const viteFinal = (config: InlineConfig, options: Options & AddonOptions)
         ...specPatterns,
         ...(options.setupFiles ?? []),
       ],
+      // The package root is the preview addon in dev (see the alias above). Bundled as a dependency it would get
+      // its own copies of the step controller and the snapshots, apart from the ones the spec wrappers use.
+      exclude: [...(config.optimizeDeps?.exclude ?? []), ...(options.configType === 'DEVELOPMENT' ? [ADDON_ID] : [])],
       include: [
         ...(config.optimizeDeps?.include ?? []),
         '@testing-library/react',
@@ -121,7 +159,8 @@ export const viteFinal = (config: InlineConfig, options: Options & AddonOptions)
 
 export const experimental_serverChannel = async (channel: Channel, options: Options & AddonOptions) => {
   if (options.configType !== 'PRODUCTION') {
-    await startSpecIndex(options, options.specPatterns ?? DEFAULT_SPEC_PATTERNS);
+    warnWhenMissingFromPreview(options.configDir);
+    await startSpecIndex(channel, options, options.specPatterns ?? DEFAULT_SPEC_PATTERNS);
   }
   return channel;
 };

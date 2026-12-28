@@ -1,12 +1,10 @@
-import { setProjectAnnotations } from '@storybook/react-vite';
 import * as matchers from '@testing-library/jest-dom/matchers';
 import { beforeAll, expect } from 'vitest';
 
-import * as preview from './.storybook/preview';
+// The stories get their decorators from the preview they are made with (preview.meta), and composeStories in
+// LoginForm.spec.tsx, which is still CSF 3, uses the preview that was defined last
+import preview from './.storybook/preview';
 
 expect.extend(matchers);
 
-// composeStories should use the same decorators as Storybook
-const annotations = setProjectAnnotations([preview]);
-
-beforeAll(annotations.beforeAll);
+beforeAll(preview.composed.beforeAll);
