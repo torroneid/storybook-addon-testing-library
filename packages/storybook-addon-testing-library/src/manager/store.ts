@@ -1,14 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import {
-  type API,
-  experimental_getStatusStore,
-  experimental_UniversalStore,
-  experimental_useUniversalStore,
-} from 'storybook/manager-api';
+import { type API, experimental_getStatusStore } from 'storybook/manager-api';
 import type { Status, StatusValue } from 'storybook/internal/types';
 
 import {
-  ADDON_ID,
   CANCEL,
   DEBUG_PAUSED,
   EXIT_TEST_VIEW,
@@ -24,6 +18,8 @@ import {
   type SpecIndexState,
   type SnapshotShown,
   SNAPSHOT_SHOWN,
+  SPEC_INDEX,
+  SPEC_INDEX_REQUEST,
   STATUS_TYPE_ID,
   type StaticTest,
   STEP,
@@ -40,13 +36,22 @@ import {
 
 // ---------- Index from the Storybook server ----------
 
-const indexStore = experimental_UniversalStore.create<SpecIndexState>({
-  id: ADDON_ID,
-  leader: false,
-  initialState: { specFiles: [] },
-});
+let specIndex: SpecIndexState = { specFiles: [] };
+const indexListeners = new Set<() => void>();
 
-export const useSpecFiles = () => experimental_useUniversalStore(indexStore)[0].specFiles;
+const indexStore = {
+  getState: () => specIndex,
+  setState: (updated: SpecIndexState) => {
+    specIndex = updated;
+    indexListeners.forEach(listener => listener());
+  },
+  subscribe: (listener: () => void) => {
+    indexListeners.add(listener);
+    return () => indexListeners.delete(listener);
+  },
+};
+
+export const useSpecFiles = () => useSyncExternalStore(indexStore.subscribe, indexStore.getState).specFiles;
 
 // ---------- Results from the preview ----------
 
@@ -237,7 +242,12 @@ export const runTests = (
   }, 500);
   setTimeout(() => {
     if (!state.run?.started) {
-      endRunLocally(runId, 'Could not reach the canvas. Open a story and try again.');
+      endRunLocally(
+        runId,
+        'Could not reach the canvas. Open a story and try again. If .storybook/preview uses definePreview, the addon ' +
+          "has to be in its addons: import addonTestingLibrary from 'storybook-addon-testing-library', and " +
+          'definePreview({ addons: [addonTestingLibrary()] }).',
+      );
     }
   }, 10_000);
 };
@@ -353,6 +363,9 @@ export const clearResults = () => {
 
 export const connectToPreview = (managerApi: API) => {
   api = managerApi;
+
+  managerApi.on(SPEC_INDEX, (index: SpecIndexState) => indexStore.setState(index));
+  managerApi.emit(SPEC_INDEX_REQUEST);
 
   managerApi.on(RUN_STARTED, ({ runId }: { runId: number }) => {
     if (state.run?.runId === runId) {

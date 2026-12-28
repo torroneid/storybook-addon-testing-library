@@ -1,13 +1,10 @@
-import { composeStories } from '@storybook/react-vite';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { createFakeSearch, USERS } from './fakeUsers';
-import * as stories from './UserSearch.stories';
+import { Default } from './UserSearch.stories';
 import type { User } from './UserSearch';
-
-const { Default } = composeStories(stories);
 
 const { NEW_USER } = vi.hoisted(() => ({
   NEW_USER: { id: 'barbara', name: 'Barbara Liskov', email: 'barbara@example.com' },
@@ -23,7 +20,7 @@ const searchbox = () => screen.getByRole('searchbox', { name: 'Search users' });
 
 describe('UserSearch with mocks', () => {
   it('searches with the mocked module', async () => {
-    render(<Default search={createFakeSearch()} />);
+    render(<Default.Component search={createFakeSearch()} />);
 
     await userEvent.type(searchbox(), 'barbara');
 
@@ -45,7 +42,7 @@ describe('UserSearch with mocks', () => {
     it('searches once the typing has stopped for the debounce time', async () => {
       const search = vi.fn(async (_query: string): Promise<User[]> => [USERS[0]!]);
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      render(<Default search={search} debounceMs={1000} />);
+      render(<Default.Component search={search} debounceMs={1000} />);
 
       await user.type(searchbox(), 'ada');
       expect(search).not.toHaveBeenCalled();

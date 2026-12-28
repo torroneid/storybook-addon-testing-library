@@ -23,6 +23,9 @@ const OWN_RESOLVE = { custom: { [PLUGIN_NAME]: { own: true } } };
 
 const MOCK_METHODS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock']);
 
+/** A resolve call the mock plugin makes to find the module itself, which other plugins of the addon leave alone */
+export const isMockPluginResolve = (options: { custom?: Record<string, unknown> }) => !!options.custom?.[PLUGIN_NAME];
+
 export const cleanId = (id: string) => id.replace(/[?#].*$/, '');
 
 export type MockCall = { start: number; end: number; path: string };
@@ -57,7 +60,7 @@ export const findMockCalls = (code: string, file = 'spec.tsx'): MockCall[] => {
 
 type Resolve = (source: string, importer: string) => Promise<string | undefined>;
 
-const scriptKind = (file: string) =>
+export const scriptKind = (file: string) =>
   /\.[mc]?ts$/.test(file) ? ts.ScriptKind.TS : /\.tsx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.JSX;
 
 const hasModifier = (node: ts.Node, kind: ts.SyntaxKind) =>

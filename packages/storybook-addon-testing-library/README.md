@@ -23,26 +23,24 @@ the component already lives:
 
 **In your project**
 
-- Storybook 10.6 or later with Vite (`@storybook/react-vite`)
+- Storybook 11 or later with Vite (`@storybook/react-vite`). For Storybook 10.6, use version 0.3 of the addon.
 - React 18 or later
 - Specs written with `@testing-library/react`, and `@testing-library/user-event` if you use it
 
 **In a spec file, to have its tests listed under a story**
 
-Use the story through `composeStories` (or `composeStory`). That is what links a test to a story:
+Use the story in the test. That is what links a test to a story. With CSF Next (`preview.meta()` and `meta.story()`,
+also called CSF 4 or CSF factories) you import the story and use it as it is:
 
 ```tsx
-import { composeStories } from '@storybook/react-vite';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import * as stories from './Counter.stories';
-
-const { Default } = composeStories(stories);
+import { Default } from './Counter.stories';
 
 describe('Counter', () => {
   it('increments when clicked', async () => {
-    render(<Default />); // or: await Default.run()
+    render(<Default.Component />); // or: await Default.run()
 
     await userEvent.click(screen.getByRole('button', { name: 'Add one' }));
 
@@ -51,8 +49,24 @@ describe('Counter', () => {
 });
 ```
 
+With CSF 3 stories, which Storybook 11 still supports, you go through `composeStories` (or `composeStory`):
+
+```tsx
+import { composeStories } from '@storybook/react-vite';
+
+import * as stories from './Counter.stories';
+
+const { Default } = composeStories(stories);
+
+it('increments when clicked', async () => {
+  render(<Default />); // or: await Default.run()
+});
+```
+
+The two can be mixed in one Storybook, and the example in this repository does.
+
 A spec file named after a stories file (`Counter.spec.tsx` ↔ `Counter.stories.tsx`) is also listed on those stories,
-under **Other tests in this file**, even without `composeStories`.
+under **Other tests in this file**, even when it does not use them.
 
 **What you do not need**
 
@@ -99,13 +113,43 @@ const config: StorybookConfig = {
 export default config;
 ```
 
+If `.storybook/preview` is written with `definePreview` (CSF Next), add the addon there as well. Such a preview lists
+its addons itself, and Storybook no longer takes them from `main.ts`:
+
+```ts
+// .storybook/preview.ts
+import { definePreview } from '@storybook/react-vite';
+import addonTestingLibrary from 'storybook-addon-testing-library';
+
+export default definePreview({
+  addons: [addonTestingLibrary()],
+});
+```
+
+Storybook warns at startup when this is missing. Outside `storybook dev`, in Vitest and in a static build,
+`addonTestingLibrary()` adds nothing, so it does not change how your tests run there.
+
 ### The setup file
 
 Point `setupFiles` at the setup file your Vitest config already uses. Nothing in it is specific to this addon — it is
 run as it is, once before the first test, the same way Vitest runs it:
 
 ```ts
-// vitest-setup.ts
+// vitest-setup.ts, with a preview written with definePreview (CSF Next)
+import * as matchers from '@testing-library/jest-dom/matchers';
+import { beforeAll, expect } from 'vitest';
+
+import preview from './.storybook/preview';
+
+expect.extend(matchers);
+beforeAll(preview.composed.beforeAll);
+```
+
+A CSF Next story gets the decorators, parameters, globals and loaders from the preview it is made with, so there is
+nothing to set up for that. With a CSF 3 preview, `setProjectAnnotations` is what gives `composeStories` the same:
+
+```ts
+// vitest-setup.ts, with a CSF 3 preview
 import { setProjectAnnotations } from '@storybook/react-vite';
 import * as matchers from '@testing-library/jest-dom/matchers';
 import { beforeAll, expect } from 'vitest';
@@ -117,10 +161,9 @@ const annotations = setProjectAnnotations([preview]);
 beforeAll(annotations.beforeAll);
 ```
 
-What matters here is `setProjectAnnotations`. It is what gives `composeStories` the decorators, parameters, globals
-and loaders from `.storybook/preview`. Leave it out and the tests still run, but a composed story renders without
-your preview decorators — so it can look different from the story right next to it, and a test that depends on a
-decorator (a theme or a form provider, say) will fail.
+Leave `setProjectAnnotations` out there and the tests still run, but a composed story renders without your preview
+decorators — so it can look different from the story right next to it, and a test that depends on a decorator (a
+theme or a form provider, say) will fail.
 
 `expect.extend(matchers)` is not needed for this addon: `expect` comes from `storybook/test`, which already has the
 jest-dom matchers. It does no harm, and Vitest still needs it.
@@ -211,9 +254,10 @@ You can collapse a failed result to focus on another one.
 
 ## How tests are linked to stories
 
-The Storybook server analyzes the spec files (TypeScript AST): `composeStories(stories)` and `composeStory(...)` are
-followed to the stories file, and for each `it`/`test` it records which stories are used — including through
-top-level helper functions and `beforeEach`/`beforeAll`.
+The Storybook server analyzes the spec files (TypeScript AST): stories imported from a stories file, by name or as a
+namespace, and those made with `composeStories(stories)` and `composeStory(...)`, are followed to the stories file. For
+each `it`/`test` it records which stories are used — including through top-level helper functions and
+`beforeEach`/`beforeAll`.
 
 A spec file with the same name as a stories file (`Component.spec.tsx` ↔ `Component.stories.tsx`) is shown under
 **Other tests in this file** even when it does not use the stories.
@@ -253,8 +297,8 @@ build has no dev server to load the specs from.
 Two more things worth knowing:
 
 - Interactions become steps only when the spec file itself imports `@testing-library/react`,
-  `@testing-library/user-event` or `@storybook/react-vite`. Calls inside helper files the spec imports still run, but
-  do not appear as steps.
+  `@testing-library/user-event`, `@storybook/react-vite` or the stories file. Calls inside helper files the spec
+  imports still run, but do not appear as steps.
 - Chrome slows down timers in a tab you are not looking at, to as little as once a second. Tests that wait for
   debounces or delays can then time out, so keep the Storybook tab visible while they run — next to your editor is
   fine.
@@ -336,11 +380,13 @@ src/preview/preview.ts   Preview: receives runs, hides the story, reports result
 src/preview/runtime.ts   Test runner: describe/it/test (+ each/for/skip/only/todo), hooks, onTestFinished
 src/preview/steps.ts     Step by step: pausing, logging and element highlighting
 src/preview/snapshots.ts DOM snapshots and playback
-src/preview/wrappers/    Wrappers around @testing-library and @storybook/react-vite, for spec files only
+src/index.ts             What a definePreview preview lists in its addons. Adds nothing outside `storybook dev`
+src/preview/wrappers/    Wrappers around @testing-library, @storybook/react-vite and stories files, for spec files only
 src/preview/vitest.ts    Stands in for 'vitest' when spec files are imported in Storybook
 src/preview/mocks.ts     vi.mock and the other module mocks: swaps the exports of proxy modules
 src/preview/timers.ts    Fake timers, on @sinonjs/fake-timers like in Vitest
 src/node/mockPlugin.ts   Vite plugin: routes imports of mocked modules through proxy modules
+src/node/storiesPlugin.ts Vite plugin: gives spec files the stories they import with run() and play() as steps
 ```
 
 - The spec file is imported through Storybook's own Vite dev server, with a fresh URL for each run.

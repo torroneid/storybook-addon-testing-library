@@ -1,20 +1,15 @@
-import type { Meta, StoryObj } from '@storybook/react-vite';
-
+import preview from '../../.storybook/preview';
 import { Counter } from './Counter';
 
-const meta = {
+const meta = preview.meta({
   component: Counter,
-} satisfies Meta<typeof Counter>;
+});
 
-export default meta;
+export const Default = meta.story();
 
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {};
-
-export const NearMax: Story = {
+export const NearMax = meta.story({
   args: {
     start: 4,
     max: 5,
   },
-};
+});

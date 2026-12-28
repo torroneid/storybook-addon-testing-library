@@ -34,9 +34,10 @@ describe('remountStory', () => {
     // Storybook reads fetch when its module loads
     vi.stubGlobal('fetch', async () => ({ status: 200, json: async () => index }));
     window.history.replaceState({}, '', '/iframe.html?id=a--story&viewMode=story');
-    const { PreviewWeb, addons, mockChannel } = await import('storybook/preview-api');
+    const { PreviewWeb, addons } = await import('storybook/preview-api');
+    const { Channel } = await import('storybook/internal/channels');
     const { STORY_RENDERED } = await import('storybook/internal/core-events');
-    const channel = mockChannel();
+    const channel = new Channel({});
     addons.setChannel(channel);
     const rendered = new Promise(resolve => channel.once(STORY_RENDERED, resolve));
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import ts from 'typescript';
 
 import type { NamePart, StoryReference } from '../shared/types.ts';
+import { scriptKind } from './mockPlugin.ts';
 
 export type AnalyzedTest = {
   name: NamePart[];
@@ -60,9 +61,14 @@ const findStoriesFile = (specFile: string, specifier: string) => {
     return undefined;
   }
   const base = path.resolve(path.dirname(specFile), specifier);
-  return [base, ...EXTENSIONS.map(extension => base + extension)].find(
-    file => fs.existsSync(file) && fs.statSync(file).isFile(),
-  );
+  // './X.stories.js' is how an import of X.stories.tsx is written with explicit extensions
+  const withoutJsExtension = base.replace(/\.[cm]?jsx?$/, '');
+  const candidates = [
+    base,
+    ...EXTENSIONS.map(extension => base + extension),
+    ...(withoutJsExtension === base ? [] : ['.tsx', '.ts'].map(extension => withoutJsExtension + extension)),
+  ];
+  return candidates.find(file => fs.existsSync(file) && fs.statSync(file).isFile());
 };
 
 type Call = {
@@ -117,27 +123,39 @@ const addUnique = (list: StoryReference[], added: Iterable<StoryReference>) => {
 };
 
 export const analyzeSpecFile = (specFile: string, sourceText = fs.readFileSync(specFile, 'utf-8')): SpecAnalysis => {
-  const source = ts.createSourceFile(specFile, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  // By the file's extension: in a .ts file <T>(x: T) => x is a generic function, and not JSX
+  const source = ts.createSourceFile(specFile, sourceText, ts.ScriptTarget.Latest, true, scriptKind(specFile));
 
   /** import * as stories from './X.stories' */
   const storiesNamespaces = new Map<string, string>();
-  /** import { Default } from './X.stories' */
+  /** import { Default } from './X.stories': a CSF Next story is used as it is, without composeStories */
   const namedStoriesImports = new Map<string, StoryReference>();
+  const storiesFiles = new Set<string>();
   /** const { Default } = composeStories(stories) */
-  const composedStories = new Map<string, StoryReference>();
+  const composedStories = new Map<ts.Node, StoryReference>();
   /** const alle = composeStories(stories) */
-  const composedCollections = new Map<string, string>();
+  const composedCollections = new Map<ts.Node, string>();
   /** Top level functions and variables, so helpers that use stories can be followed */
   const topLevelDeclarations = new Map<string, ts.Node>();
 
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
-      const storiesFile = findStoriesFile(specFile, statement.moduleSpecifier.text);
-      const bindings = statement.importClause?.namedBindings;
+      // A type import does not use the stories
+      const storiesFile = statement.importClause?.isTypeOnly
+        ? undefined
+        : findStoriesFile(specFile, statement.moduleSpecifier.text);
+      const clause = statement.importClause;
+      const bindings = clause?.namedBindings;
+      const importsValue =
+        !!clause?.name ||
+        (!!bindings && (ts.isNamespaceImport(bindings) || bindings.elements.some(element => !element.isTypeOnly)));
+      if (storiesFile && importsValue) {
+        storiesFiles.add(storiesFile);
+      }
       if (storiesFile && bindings && ts.isNamespaceImport(bindings)) {
         storiesNamespaces.set(bindings.name.text, storiesFile);
       } else if (storiesFile && bindings && ts.isNamedImports(bindings)) {
-        for (const element of bindings.elements) {
+        for (const element of bindings.elements.filter(element => !element.isTypeOnly)) {
           const exportName = (element.propertyName ?? element.name).text;
           namedStoriesImports.set(element.name.text, { storiesFile, exportName });
         }
@@ -178,23 +196,104 @@ export const analyzeSpecFile = (specFile: string, sourceText = fs.readFileSync(s
             for (const element of parent.name.elements) {
               if (ts.isIdentifier(element.name)) {
                 const exportName = element.propertyName?.getText(source) ?? element.name.text;
-                composedStories.set(element.name.text, { storiesFile, exportName });
+                composedStories.set(element, { storiesFile, exportName });
               }
             }
           } else if (ts.isIdentifier(parent.name)) {
-            composedCollections.set(parent.name.text, storiesFile);
+            composedCollections.set(parent, storiesFile);
           }
         }
       } else if (fn === 'composeStory' && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
         const reference = storyReferenceFromExpression(node.arguments[0]);
         if (reference) {
-          composedStories.set(parent.name.text, reference);
+          composedStories.set(parent, reference);
         }
       }
     }
     ts.forEachChild(node, findComposeCalls);
   };
   findComposeCalls(source);
+
+  const bindingsOf = (name: ts.BindingName, declaration: ts.Node, found: Map<string, ts.Node>) => {
+    if (ts.isIdentifier(name)) {
+      found.set(name.text, declaration);
+    } else {
+      for (const element of name.elements) {
+        if (!ts.isOmittedExpression(element)) {
+          bindingsOf(element.name, element, found);
+        }
+      }
+    }
+  };
+
+  const scopeCache = new Map<ts.Node, Map<string, ts.Node>>();
+
+  /** What a block, a function or a loop declares itself, by name. Not what the blocks and functions inside it do. */
+  const declarationsIn = (scope: ts.Node) => {
+    let found = scopeCache.get(scope);
+    if (found) {
+      return found;
+    }
+    found = new Map<string, ts.Node>();
+    const declarationList = (list: ts.Node | undefined) => {
+      if (list && ts.isVariableDeclarationList(list)) {
+        list.declarations.forEach(declaration => bindingsOf(declaration.name, declaration, found));
+      }
+    };
+    if (ts.isFunctionLike(scope)) {
+      scope.parameters.forEach(parameter => bindingsOf(parameter.name, parameter, found));
+    } else if (ts.isBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)) {
+      for (const statement of scope.statements) {
+        if (ts.isVariableStatement(statement)) {
+          declarationList(statement.declarationList);
+        } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name) {
+          found.set(statement.name.text, statement);
+        }
+      }
+    } else if (ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) {
+      declarationList(scope.initializer);
+    } else if (ts.isCatchClause(scope) && scope.variableDeclaration) {
+      bindingsOf(scope.variableDeclaration.name, scope.variableDeclaration, found);
+    }
+    scopeCache.set(scope, found);
+    return found;
+  };
+
+  /**
+   * What a name stands for where it is used, when a block or function around it declares it: a parameter, or a
+   * variable in a describe. Undefined for the names of the file itself: the imports and the top-level declarations.
+   */
+  const findLocalDeclaration = (use: ts.Identifier) => {
+    for (let scope = use.parent; scope && !ts.isSourceFile(scope); scope = scope.parent) {
+      const declaration = declarationsIn(scope).get(use.text);
+      if (declaration) {
+        return declaration;
+      }
+    }
+    return undefined;
+  };
+
+  /** The variables of the file itself, by name */
+  const topLevelBindings = new Map<string, ts.Node>();
+  for (const statement of source.statements) {
+    if (ts.isVariableStatement(statement)) {
+      statement.declarationList.declarations.forEach(d => bindingsOf(d.name, d, topLevelBindings));
+    }
+  }
+
+  /** What to read to see which stories a local name stands for: const Base = NearMax, or a local helper function */
+  const followedPart = (declaration: ts.Node) =>
+    ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name)
+      ? declaration.initializer
+      : ts.isFunctionDeclaration(declaration)
+        ? declaration
+        : undefined;
+
+  /** `Default` as the key in { Default: other }, in other.Default, or as the name of something declared, is not a use */
+  const isName = (node: ts.Identifier) => {
+    const parent = node.parent as ts.Node & { name?: ts.Node; propertyName?: ts.Node };
+    return (parent.name === node || parent.propertyName === node) && !ts.isShorthandPropertyAssignment(parent);
+  };
 
   const referenceCache = new Map<ts.Node, StoryReference[]>();
 
@@ -213,31 +312,49 @@ export const analyzeSpecFile = (specFile: string, sourceText = fs.readFileSync(s
     inProgress.add(root);
     let complete = true;
     const references: StoryReference[] = [];
+    const follow = (declaration: ts.Node) => {
+      if (inProgress.has(declaration)) {
+        complete = false;
+      } else {
+        const nested = collectStoryReferences(declaration, inProgress);
+        addUnique(references, nested.references);
+        complete &&= nested.complete;
+      }
+    };
     const visit = (node: ts.Node) => {
+      // typeof Default in a type does not use the story
+      if (ts.isTypeNode(node)) {
+        return;
+      }
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-        const collection = composedCollections.get(node.expression.text);
-        const namespace = storiesNamespaces.get(node.expression.text);
+        const local = findLocalDeclaration(node.expression);
+        const variable = local ?? topLevelBindings.get(node.expression.text);
+        const collection = variable && composedCollections.get(variable);
+        const namespace = local ? undefined : storiesNamespaces.get(node.expression.text);
         const storiesFile = collection ?? namespace;
         if (storiesFile && node.name.text !== 'default') {
           addUnique(references, [{ storiesFile, exportName: node.name.text }]);
         }
-      } else if (ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)) {
-        const composed = composedStories.get(node.text);
-        if (composed) {
-          addUnique(references, [composed]);
+      } else if (ts.isIdentifier(node) && !isName(node)) {
+        // Default.run() and <Default.Component /> on a story imported by name, or a story composed from one.
+        // A name that a block or function around the use declares is that, and not the import or the helper, and
+        // the stories made with composeStories belong to the variable they were assigned to, not to its name.
+        const local = findLocalDeclaration(node);
+        const variable = local ?? topLevelBindings.get(node.text);
+        const composed = variable && composedStories.get(variable);
+        const story = composed ?? (local ? undefined : namedStoriesImports.get(node.text));
+        if (story) {
+          addUnique(references, [story]);
         }
-        const declaration = topLevelDeclarations.get(node.text);
-        if (declaration && inProgress.has(declaration)) {
-          complete = false;
-        } else if (declaration) {
-          const nested = collectStoryReferences(declaration, inProgress);
-          addUnique(references, nested.references);
-          complete &&= nested.complete;
+        const declaration = local ? followedPart(local) : topLevelDeclarations.get(node.text);
+        if (declaration) {
+          follow(declaration);
         }
       }
       ts.forEachChild(node, visit);
     };
-    ts.forEachChild(root, visit);
+    // The root too: const Base = Default has the story as its whole initializer
+    visit(root);
     inProgress.delete(root);
     if (complete) {
       referenceCache.set(root, references);
@@ -275,13 +392,18 @@ export const analyzeSpecFile = (specFile: string, sourceText = fs.readFileSync(s
           return;
         }
         if (call?.type === 'test') {
+          // it('name', runDefault) is followed to the function, like a call of it inside the test
+          // Any of them can be the function: it('name', options, runDefault), it('name', Default.run)
           const fn = findFunctionArgument(call.argument);
+          const roots = fn
+            ? [fn]
+            : call.argument.slice(1).filter(arg => ts.isIdentifier(arg) || ts.isPropertyAccessExpression(arg));
           const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
           tests.push({
             name: [...name, toNamePart(call.argument[0], source, call.isTemplate)],
             line: line + 1,
             isTemplate: call.isTemplate,
-            storyReferences: addUnique([...hookReferences], fn ? findStoryReferences(fn) : []),
+            storyReferences: addUnique([...hookReferences], roots.flatMap(findStoryReferences)),
           });
           return;
         }
@@ -296,5 +418,5 @@ export const analyzeSpecFile = (specFile: string, sourceText = fs.readFileSync(s
 
   visitContainer(source, [], []);
 
-  return { tests, storiesFiles: [...new Set(storiesNamespaces.values())] };
+  return { tests, storiesFiles: [...storiesFiles] };
 };

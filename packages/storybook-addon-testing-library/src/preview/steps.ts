@@ -185,6 +185,51 @@ export const logStep = <T>(label: () => string, execute: () => T): T => {
   }
 };
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as { then?: unknown } | null)?.then === 'function';
+
+/**
+ * Like logStep, for a function that may or may not return a promise, such as a play function that is not async.
+ * It returns and throws at once as the function does, and a promise it returns decides how the step ends.
+ */
+export const logSettledStep = <T>(label: () => string, execute: () => T): T => {
+  if (control.depth > 0 || !control.key) {
+    return execute();
+  }
+  const number = ++control.number;
+  const text = label();
+  const step: Step = (control.lastStep = { number, label: text, failed: false });
+  takeSnapshot(control.key, number, undefined);
+  if (breaksAt(number)) {
+    pauseInDevTools(text);
+  }
+  const fail = (error: unknown) => {
+    step.failed = true;
+    send(number, text, false, 'failed', error);
+  };
+  try {
+    const result = execute();
+    if (!isThenable(result)) {
+      send(number, text, false, 'ok');
+      return result;
+    }
+    send(number, text, false, 'running');
+    return result.then(
+      value => {
+        send(number, text, false, 'ok');
+        return value;
+      },
+      error => {
+        fail(error);
+        throw error;
+      },
+    ) as T;
+  } catch (error) {
+    fail(error);
+    throw error;
+  }
+};
+
 const highlight = (element: Element | undefined) => {
   if (typeof HTMLElement === 'undefined' || !(element instanceof HTMLElement)) {
     return () => undefined;

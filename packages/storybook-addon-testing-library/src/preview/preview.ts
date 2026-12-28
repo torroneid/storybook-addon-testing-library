@@ -220,8 +220,16 @@ channel.on(STORY_CHANGED, () => {
   }
 });
 
-/** Hides the story while the canvas shows what the tests rendered, so tests cannot match the story's elements */
+type DecoratorContext = { id: string; viewMode: string; parameters?: { __isPortableStory?: boolean } };
+
+/**
+ * Hides the story while the canvas shows what the tests rendered, so tests cannot match the story's elements.
+ * A story that a test renders (a portable story) is shown: with a preview made by definePreview it gets this
+ * decorator too.
+ */
 export const decorators = [
-  (Story: () => unknown, context: { id: string; viewMode: string }) =>
-    context.viewMode === 'story' && context.id === hiddenStoryId ? null : Story(),
+  (Story: () => unknown, context: DecoratorContext) =>
+    context.viewMode === 'story' && context.id === hiddenStoryId && !context.parameters?.__isPortableStory
+      ? null
+      : Story(),
 ];

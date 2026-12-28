@@ -38,9 +38,10 @@ addons: [
 ],
 ```
 
-You need Storybook 10.6 or later with Vite, React 18 or later, and specs written with `@testing-library/react`. A test
-is listed under a story when it uses that story through `composeStories`. You do not need Vitest browser mode,
-Playwright or any change to your tests.
+You need Storybook 11 or later with Vite, React 18 or later, and specs written with `@testing-library/react`. A test
+is listed under a story when it uses that story: imported from the stories file with CSF Next, or through
+`composeStories` with CSF 3. A preview written with `definePreview` also lists the addon in its `addons`. You do not
+need Vitest browser mode, Playwright or any change to your tests.
 
 The full documentation is in
 [the addon's README](packages/storybook-addon-testing-library/README.md#storybook-addon-testing-library): what you
@@ -82,9 +83,9 @@ picked up by Vite.
 
 | Component    | What its tests show                                                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Counter`    | `composeStories` with `render(<Story />)` and `Story.run()`, plus `it.each` with `%s`                                                                        |
-| `LoginForm`  | `vi.fn`, `userEvent.type`, a nested `describe`, `afterEach`, and a story used through a helper                                                               |
-| `Amount`     | A spec without `composeStories`, linked by file name, and `it.each` with `$variable`                                                                         |
+| `Counter`    | CSF Next stories with `render(<Story.Component />)` and `Story.run()`, plus `it.each` with `%s`                                                              |
+| `LoginForm`  | CSF 3 stories through `composeStories`, `vi.fn`, `userEvent.type`, a nested `describe`, `afterEach`, and a story used through a helper                       |
+| `Amount`     | A spec that does not use the stories, linked by file name, and `it.each` with `$variable`                                                                    |
 | `TodoList`   | A story rendered in `beforeEach`, `userEvent.setup()` with the keyboard, `within`, `describe.each`, `it.for` and `it.todo`                                   |
 | `UserSearch` | An async search: `findBy*`, `waitFor`, `waitForElementToBeRemoved`, `act` with promises the test resolves, and `Story.run()` continuing from a play function |
 

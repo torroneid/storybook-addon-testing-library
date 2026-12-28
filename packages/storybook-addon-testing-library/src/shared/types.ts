@@ -3,6 +3,10 @@ export const PANEL_ID = `${ADDON_ID}/panel`;
 export const TEST_PROVIDER_ID = `${ADDON_ID}/test-provider`;
 export const STATUS_TYPE_ID = `${ADDON_ID}/status`;
 
+/** Server → manager: the spec files and the stories their tests use. The manager asks for it when it loads. */
+export const SPEC_INDEX = `${ADDON_ID}/spec-index`;
+export const SPEC_INDEX_REQUEST = `${ADDON_ID}/spec-index-request`;
+
 /** Manager → preview */
 export const RUN = `${ADDON_ID}/run`;
 export const CANCEL = `${ADDON_ID}/cancel`;
